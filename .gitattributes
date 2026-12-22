@@ -1,0 +1,16 @@
+# Swift, Rust, shell scripts and Xcode project metadata use LF on every host.
+* text=auto eol=lf
+
+# Keep binary assets and native archives byte-exact.
+*.a binary !eol
+*.png binary !eol
+*.jpg binary !eol
+*.jpeg binary !eol
+*.icns binary !eol
+*.pdf binary !eol
+
+# Separate upstream sources and generated artifacts in language statistics.
+SMB/** linguist-vendored
+Frameworks/Oxi.xcframework/** linguist-vendored
+ThirdParty.txt linguist-generated
+OxiWorker.xcodeproj/project.pbxproj linguist-generated

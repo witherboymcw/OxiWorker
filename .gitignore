@@ -1,6 +1,66 @@
-.build/
-Native/target/
+# macOS
 .DS_Store
+._*
+.Spotlight-V100/
+.Trashes/
+
+# Local builds, tool downloads, test servers and disposable fixtures
+/.build/
+/build/
+/DerivedData/
+/Native/target/
+*.xcarchive/
+*.xcresult/
+*.dSYM/
+*.dSYM.zip
+*.ipa
+*.profraw
+*.profdata
+*.log
+
+# Xcode per-user data. Keep the project, shared schemes and workspace metadata.
 xcuserdata/
 *.xcuserstate
+*.xccheckout
+*.xcscmblueprint
+*.moved-aside
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+.swiftpm/xcode/
+
+# Local credentials, signing material and machine-specific overrides
+.env
+.env.*
+!.env.example
+*.local.xcconfig
+Local.xcconfig
+Secrets.xcconfig
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.p8
+*.key
+*.keychain
+*.keychain-db
+*.pem
+*.cer
+*.certSigningRequest
+
+# Python helper environments and caches
+.venv/
+venv/
 __pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Editor swap files
+*.swp
+*.swo
+*~
+
+# Reproducible native dependencies ship with the app
+!/Native/Cargo.lock
+!/Frameworks/Oxi.xcframework/
+!/Frameworks/Oxi.xcframework/**
