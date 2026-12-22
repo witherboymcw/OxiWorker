@@ -1,0 +1,17 @@
+[package]
+name = "oxiworker"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+oxipng = { version = "=10.2.1", default-features = false, features = ["parallel", "zopfli"] }
+rayon = "1.11"
+png = "0.18"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "unwind"

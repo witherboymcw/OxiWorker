@@ -1,0 +1,72 @@
+name: OxiWorker
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+    SUPPORTS_MACCATALYST: NO
+    ARCHS: arm64
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: 1
+targets:
+  SMBTransport:
+    type: framework
+    platform: iOS
+    sources:
+      - path: SMB/lib
+        excludes: ["*.h"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.oxiworker.SMBTransport
+        GENERATE_INFOPLIST_FILE: YES
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/SMB/include $(SRCROOT)/SMB/include/apple $(SRCROOT)/SMB/include/smb2 $(SRCROOT)/SMB/lib"
+        GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) HAVE_CONFIG_H=1 _U_="
+        SKIP_INSTALL: YES
+        DEFINES_MODULE: NO
+        GCC_SYMBOLS_PRIVATE_EXTERN: NO
+  OxiWorker:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Core
+      - ThirdParty.txt
+    dependencies:
+      - target: SMBTransport
+        embed: true
+      - framework: Frameworks/Oxi.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.oxiworker.mobile
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: Core/SMB.h
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/SMB/include"
+        INFOPLIST_FILE: App/Info.plist
+        SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+      configs:
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSLocalNetworkUsageDescription: Browse your SMB shares and process PNG files on servers you choose.
+        UIBackgroundModes: [processing]
+        BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).worker.*", "$(PRODUCT_BUNDLE_IDENTIFIER).worker.queue"]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+schemes:
+  OxiWorker:
+    build:
+      targets:
+        OxiWorker: all

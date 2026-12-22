@@ -1,0 +1,6 @@
+.build/
+Native/target/
+.DS_Store
+xcuserdata/
+*.xcuserstate
+__pycache__/
