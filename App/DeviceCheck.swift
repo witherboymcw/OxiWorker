@@ -12,6 +12,19 @@
         let tmp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: tmp) }
         do {
+          var queue = Library()
+          let source = Location(label: "Queue test")
+          let stopped = Job(location: source, state: .stopped, count: 120)
+          let active = Job(location: source, state: .active)
+          queue.jobs = [stopped, active, Job(location: source)]
+          queue.clearTasks(stopped.id)
+          guard queue.queued.count == 2 else { throw Failure("Single clear failed") }
+          queue.clearTasks()
+          queue = try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(queue))
+          guard queue.queued.map(\.id) == [active.id] else { throw Failure("Active job cleared") }
+          queue.restoreTask(stopped.id)
+          guard queue.queued.first?.id == stopped.id, queue.queued.first?.count == 120,
+            queue.clearedTasks.count == 1 else { throw Failure("Queue restore failed") }
           let src = tmp.appendingPathComponent("test")
           try fm.createDirectory(at: src, withIntermediateDirectories: true)
           let store = Disk(src, distributed: true)
@@ -26,7 +39,7 @@
               base64Encoded:
                 "AAADCHRFWHRDb21tZW50AGFiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY2FiY0Zveuo="
             )!, at: 33)
-          for i in 0..<16 { try store.write("frame_空 \(i).png", data: input) }
+          for i in 0..<16 { try store.write("空 \(i).PnG", data: input) }
           var expected = [String: Data]()
           if large {
             let url = fm.temporaryDirectory.appendingPathComponent("LargeCheck.json")
@@ -63,7 +76,7 @@
           var usage = rusage()
           getrusage(RUSAGE_SELF, &usage)
           return
-            "PASS \(count) native optimizations, exact CLI bytes, upload verification, commit and cleanup. Peak RSS \(usage.ru_maxrss) bytes in \(Date().timeIntervalSince(start)) s"
+            "PASS queue clear/restore, active job retained, \(count) arbitrary PNG names, stable admission, oxygen retained, native optimizations, exact CLI bytes, upload verification, commit and cleanup. Peak RSS \(usage.ru_maxrss) bytes in \(Date().timeIntervalSince(start)) s"
         } catch { return "FAIL " + error.localizedDescription }
       }.value
       try? result.write(to: report, atomically: true, encoding: .utf8)

@@ -21,8 +21,8 @@ import SwiftUI
   private var continued: BGTask?
   private var identifier: String { (Bundle.main.bundleIdentifier ?? "") + ".worker.queue" }
   var job: Job? {
-    library.jobs.first { $0.id == (current ?? selected) }
-      ?? library.jobs.first { $0.state == .pending }
+    library.queued.first { $0.id == (current ?? selected) }
+      ?? library.queued.first { $0.state == .pending }
   }
   var running: Bool { current != nil }
   var resourceBlock: String? {
@@ -40,6 +40,7 @@ import SwiftUI
     if FileManager.default.fileExists(atPath: Library.file.path) {
       do {
         library = try JSONDecoder().decode(Library.self, from: Data(contentsOf: Library.file))
+        library.options.minAge = max(5, library.options.minAge)
         for i in library.jobs.indices where library.jobs[i].state == .active {
           library.jobs[i].state = .paused
           library.jobs[i].issue = "Interrupted. Resume to check the batch."
@@ -84,6 +85,30 @@ import SwiftUI
     if library.events.count > 500 { library.events.removeFirst(library.events.count - 500) }
     dirty = true
   }
+  func clearTasks(_ id: UUID? = nil) {
+    guard !readOnly else { return }
+    let previous = job?.id
+    library.clearTasks(id)
+    let removed = Set(library.clearedTasks.map(\.id))
+    if let pending = resumeAfterResource, removed.contains(pending) { resumeAfterResource = nil }
+    if let pending = resumeAfterBackground, removed.contains(pending) { resumeAfterBackground = nil }
+    if !running, let previous, removed.contains(previous) {
+      selected = library.queued.first { $0.state == .pending }?.id
+      metrics = Metrics()
+      elapsed = 0
+      pausedReason = nil
+      up = 0
+      down = 0
+    }
+    save()
+  }
+
+  func restoreTask(_ id: UUID) {
+    guard !readOnly else { return }
+    library.restoreTask(id)
+    save()
+  }
+
   func enqueue(_ place: Location, adoption: String? = nil) {
     if let adoption,
       library.jobs.contains(where: {
@@ -92,7 +117,7 @@ import SwiftUI
           && ($0.adoption == adoption || Self.activeBatch($0) == adoption)
       })
     {
-      problem = "This batch already belongs to a queued job. Resume it from Queue."
+      problem = "This batch already has a job. Check Queue and Cleared Tasks before resuming."
       return
     }
     let added = Job(location: place, adoption: adoption)
@@ -101,7 +126,7 @@ import SwiftUI
     library.recent.insert(place, at: 0)
     library.recent = Array(library.recent.prefix(12))
     if !running {
-      selected = library.jobs.first { $0.state == .pending }?.id
+      selected = library.queued.first { $0.state == .pending }?.id
       metrics = Metrics()
       elapsed = 0
     }
@@ -118,7 +143,7 @@ import SwiftUI
   func start(_ id: UUID? = nil) {
     guard !running, !readOnly,
       let idx = library.jobs.firstIndex(where: {
-        id == nil ? $0.state == .pending : $0.id == id && $0.state != .completed
+        $0.cleared != true && (id == nil ? $0.state == .pending : $0.id == id && $0.state != .completed)
       })
     else { return }
     let job = library.jobs[idx]

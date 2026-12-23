@@ -75,6 +75,7 @@ struct Job: Identifiable, Codable {
   var id = UUID()
   var location: Location
   var state = State.pending
+  var cleared: Bool?  // Older queue files omit this key.
   var adoption: String?
   var issue: String?
   var seconds = 0
@@ -89,6 +90,20 @@ struct Library: Codable {
   var servers = [Server]()
   var recent = [Location]()
   var jobs = [Job]()
+  var queued: [Job] { jobs.filter { $0.cleared != true } }
+  var clearedTasks: [Job] { jobs.filter { $0.cleared == true } }
+
+  // Hide entries without discarding recovery journals, history or source files.
+  mutating func clearTasks(_ id: UUID? = nil) {
+    for i in jobs.indices where jobs[i].state != .active && (id == nil || jobs[i].id == id) {
+      jobs[i].cleared = true
+    }
+  }
+
+  mutating func restoreTask(_ id: UUID) {
+    if let i = jobs.firstIndex(where: { $0.id == id }) { jobs[i].cleared = nil }
+  }
+
   var events = [String]()
   func save() throws {
     try FileManager.default.createDirectory(at: Self.root, withIntermediateDirectories: true)

@@ -28,7 +28,7 @@ struct Entry: Codable, Equatable, Identifiable {
   var id: Data { Data(name.utf8) }
   var eligible: Bool {
     let lower = name.lowercased()
-    return kind == .file && lower.hasPrefix("frame_") && lower.hasSuffix(".png")
+    return kind == .file && lower.hasSuffix(".png")
   }
   static func == (a: Self, b: Self) -> Bool {
     a.ns == b.ns && a.size == b.size && a.kind == b.kind && a.name.utf8.elementsEqual(b.name.utf8)

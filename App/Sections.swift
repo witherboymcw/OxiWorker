@@ -2,15 +2,16 @@ import SwiftUI
 
 struct QueueView: View {
   @EnvironmentObject var model: Model
+  @State private var confirmClear = false
   var body: some View {
     List {
-      if model.library.jobs.isEmpty {
+      if model.library.queued.isEmpty {
         Section {
           Text("Your queue is empty. Folders run in order.").foregroundStyle(.secondary)
-          Button("Choose a source folder") { model.section = 1 }
+          ChooseSourceButton()
         }
       }
-      ForEach(model.library.jobs) { job in
+      ForEach(model.library.queued) { job in
         Section(job.state.rawValue.capitalized) {
           NavigationLink {
             Results(job: job)
@@ -27,19 +28,50 @@ struct QueueView: View {
               }
             }
           }
+          .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if job.state != .active {
+              Button { model.clearTasks(job.id) } label: {
+                Label("Clear", systemImage: "archivebox")
+              }.tint(.orange)
+            }
+          }
           if job.state != .completed && job.state != .active {
             Button(job.state == .pending ? "Start" : job.state == .failed ? "Retry" : "Resume") {
               model.start(job.id)
               model.section = 0
             }.disabled(model.running)
           }
-          if job.state == .pending {
-            Button("Remove from queue", role: .destructive) {
-              model.library.jobs.removeAll { $0.id == job.id }
-              model.save()
+        }
+      }
+      if !model.library.clearedTasks.isEmpty {
+        Section {
+          NavigationLink {
+            List(model.library.clearedTasks.reversed()) { job in
+              VStack(alignment: .leading, spacing: 6) {
+                Text(job.location.source).font(.headline)
+                Text("\(job.state.rawValue.capitalized) · \(job.count) committed")
+                  .foregroundStyle(.secondary)
+                Button("Restore to Queue") { model.restoreTask(job.id) }
+                  .buttonStyle(.bordered)
+              }
             }
+            .navigationTitle("Cleared Tasks")
+          } label: {
+            Label("Cleared Tasks (\(model.library.clearedTasks.count))", systemImage: "archivebox")
           }
         }
+      }
+    }
+    .toolbar {
+      ToolbarItem(placement: .navigationBarTrailing) {
+        Button("Clear All") { confirmClear = true }
+          .disabled(!model.library.queued.contains { $0.state != .active })
+          .confirmationDialog("Clear all inactive tasks?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Clear All") { model.clearTasks() }
+            Button("Cancel", role: .cancel) {}
+          } message: {
+            Text("Active work continues. You can restore other jobs from Cleared Tasks. No files will be deleted.")
+          }
       }
     }
   }
@@ -105,8 +137,10 @@ struct SettingsView: View {
       Section("Queue") {
         Stepper("Batch size · \(o.batch.wrappedValue)", value: o.batch, in: 1...500)
         Stepper("Idle timeout · \(o.idle.wrappedValue)s", value: o.idle, in: 1...600)
-        Stepper("Minimum age · \(o.minAge.wrappedValue)s", value: o.minAge, in: 0...600)
+        Stepper("Minimum age · \(o.minAge.wrappedValue)s", value: o.minAge, in: 5...600)
         Toggle("Monitor continuously", isOn: o.continuous)
+        Text("Older PNGs can start immediately. New or changed files must stay stable for 5 seconds. Idle time starts when no input remains. Outputs stay in oxygen.")
+          .font(.footnote).foregroundStyle(.secondary)
       }
       Section {
         Stepper("Downloads · \(o.downloads.wrappedValue)", value: o.downloads, in: 1...8)

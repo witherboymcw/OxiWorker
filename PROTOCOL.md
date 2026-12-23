@@ -4,9 +4,11 @@ The reference is the supplied [persistentoxipng.zsh](persistentoxipng.zsh). Use 
 
 ## Admission
 
-Enumerate only the selected directory. Keep regular files whose lowercase names start with `frame_` and end with `.png`. Exclude reparse points and symbolic links. Sort by ascending modification timestamp in nanoseconds, then original UTF-8 bytes, then size. UTF-8 lexical ordering matches Unicode scalar order for valid UTF-8. Names stay byte-distinct even when Swift considers two strings canonically equivalent. The server may impose its own character, case and normalization rules.
+Enumerate only the selected directory. Watch nonempty regular files with a case-insensitive `.png` extension. Exclude reparse points and symbolic links. Sort by ascending modification timestamp in nanoseconds, then original UTF-8 bytes, then size. UTF-8 lexical ordering matches Unicode scalar order for valid UTF-8. Names stay byte-distinct even when Swift considers two strings canonically equivalent. The server may impose its own character, case and normalization rules.
 
-With at least two candidates, withhold the last one. With zero or one, poll at one-second intervals. Reset the idle count when the last frame appears or its tuple changes, and after each pass. After 30 idle seconds by default, claim the final frame if present and finish. Continuous mode keeps watching. Minimum age can further delay admission. The scan total is this worker's committed count plus all visible eligible frames, including withheld frames. Subtract lost claim races. Batch compression is tracked independently.
+On the first scan, a PNG older than five seconds at startup can be claimed immediately if it also meets the configured minimum age. Later arrivals and changed files need five seconds of unchanged size and modification time. The worker checks metadata again before claiming. This includes the last PNG. Writers that may pause longer than five seconds should publish by renaming a complete temporary file.
+
+Poll every second while waiting. The idle timeout (30 seconds by default) applies only when there are no remaining nonempty inputs. Continuous mode keeps watching. The scan total includes this worker's completed files and pending inputs, adjusted for lost claim races. Leave all distributed outputs in `oxygen/` so other workers never see them as new input.
 
 ## Ownership
 

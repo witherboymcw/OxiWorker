@@ -4,7 +4,7 @@ import Oxi
 
 struct Options: Codable {
   var level = 7, strip = 2, alpha = false, zopfli = false, verify = false
-  var batch = 50, idle = 30, minAge = 0, continuous = false
+  var batch = 50, idle = 30, minAge = 5, continuous = false
   var downloads = 2, uploads = 2, prefetch = 2, memoryMB = 0
   var thermal = true, critical = true, autoResume = true, power = false, awake = false
   var verbose = false, worker = "OxiWorker", identifier = UUID()
@@ -105,7 +105,6 @@ struct Batch: Codable {
   var name: String
   var files = [Record]()
   var claiming: Entry?
-  var final = false
   var originalRoot: String { name }
   var staging: String { name.isEmpty ? "oxygen" : name + "/done" }
 }

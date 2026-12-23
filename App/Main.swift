@@ -81,6 +81,22 @@ func bytes(_ n: Int) -> String {
   ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file)
 }
 func duration(_ n: Int) -> String { String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60) }
+struct ChooseSourceButton: View {
+  @EnvironmentObject var model: Model
+  var body: some View {
+    Button { model.section = 1 } label: {
+      HStack(spacing: 8) {
+        Image(systemName: "folder.badge.plus").accessibilityHidden(true)
+        Text("Choose source")
+      }
+      .frame(maxWidth: .infinity, alignment: .center)
+    }
+    .buttonStyle(.borderedProminent)
+    .frame(maxWidth: .infinity, alignment: .center)
+    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+  }
+}
+
 struct Dashboard: View {
   @EnvironmentObject var model: Model
   @State private var stopping = false
@@ -119,7 +135,7 @@ struct Dashboard: View {
           LabeledContent("Source", value: job.location.source)
           if let issue = job.issue { Text(issue).foregroundStyle(.red).textSelection(.enabled) }
         } else {
-          Text("Choose a folder of PNG frames to start your first job.").foregroundStyle(.secondary)
+          Text("Choose a folder of PNGs to start a job.").foregroundStyle(.secondary)
         }
         controls
       }
@@ -199,11 +215,7 @@ struct Dashboard: View {
         ).frame(maxWidth: .infinity)
       }.buttonStyle(.borderedProminent)
     } else {
-      Button {
-        model.section = 1
-      } label: {
-        Label("Choose source", systemImage: "folder.badge.plus").frame(maxWidth: .infinity)
-      }.buttonStyle(.borderedProminent)
+      ChooseSourceButton()
     }
   }
 }

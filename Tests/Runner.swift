@@ -154,7 +154,7 @@ final class Interrupted: Storage, @unchecked Sendable {
       ["frame_2.png", "frame_1.png", "x.png", name, "frame_3.png"].map {
         Entry(name: $0, kind: .file, ns: $0 == "frame_3.png" ? 0 : 1, size: 1)
       })
-    try require(sorted.map(\.name) == ["frame_3.png", name, "frame_1.png", "frame_2.png"], "order")
+    try require(sorted.map(\.name) == ["frame_3.png", name, "frame_1.png", "frame_2.png", "x.png"], "order")
     for fault in [Interrupted.Fault.read, .write, .claim, .commit, .remove] {
       let d = Disk(try fresh(), distributed: true)
       let state = try fresh()
@@ -230,6 +230,21 @@ final class Interrupted: Storage, @unchecked Sendable {
       try require(resumed.snapshot.completed == 5, "resume")
     }
     print("PASS private ownership, adoption, pause, safe stop and finish batch")
+    var gate = PNGStability(startup: 100)
+    func sample(_ name: String, _ sec: Int64, _ size: Int = 1) -> Entry {
+      Entry(name: name, kind: .file, ns: sec * 1_000_000_000, size: size)
+    }
+    let old = sample("old.png", 90)
+    let recent = sample("new.PNG", 99)
+    let late = sample("late.png", 80)
+    let changed = sample("new.PNG", 99, 2)
+    let touched = sample("late.png", 104)
+    try require(gate.ready([old, recent], minAge: 0, wall: 100, now: 0) == [old], "startup")
+    try require(gate.ready([recent, late], minAge: 5, wall: 103, now: 3).isEmpty, "late")
+    try require(gate.ready([changed, touched], minAge: 5, wall: 104, now: 4).isEmpty, "reset")
+    try require(gate.ready([changed, touched], minAge: 5, wall: 108, now: 8).isEmpty, "too early")
+    try require(gate.ready([changed, touched], minAge: 5, wall: 109, now: 9) == [changed, touched], "stable")
+    print("PASS startup eligibility, backdated arrival, size and mtime resets")
     let watch = Disk(try fresh(), distributed: true)
     let wc = Control()
     var watchOptions = o
@@ -238,12 +253,13 @@ final class Interrupted: Storage, @unchecked Sendable {
     let watchWorker = try Worker(watch, watchOptions, wc, fresh())
     async let watching: Void = watchWorker.run()
     try await Task.sleep(nanoseconds: 400_000_000)
-    try require(try watch.info("frame_a.png") != nil, "newest withheld")
+    try require(try watch.info("frame_a.png") != nil, "fresh PNG held")
     try watch.write("frame_b.png", data: png)
-    try await Task.sleep(nanoseconds: 1_000_000_000)
-    try require(try watch.info("oxygen/frame_a.png") != nil, "arrival")
-    try require(try watch.info("frame_b.png") != nil, "withheld newest")
+    try await Task.sleep(nanoseconds: 2_000_000_000)
+    try require(wc.snapshot.completed == 0, "stability precedes idle timeout")
     try await watching
     try require(wc.snapshot.completed == 2, "final")
+    try require(try watch.list("oxygen").count == 2, "retain both outputs")
+    try require(try watch.list("").map(\.name) == ["oxygen"], "no returned sources")
   }
 }

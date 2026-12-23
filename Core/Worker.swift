@@ -7,6 +7,42 @@ struct Journal: Codable {
 
 }
 
+// Index by exact filename bytes, matching the journal and SMB directory entries.
+struct PNGStability {
+  let startup: TimeInterval
+  private var firstScan = true
+  private var seen: [Data: (entry: Entry, since: TimeInterval)] = [:]
+
+  init(startup: TimeInterval = Date().timeIntervalSince1970) { self.startup = startup }
+
+  mutating func ready(
+    _ frames: [Entry], minAge: Int, wall: TimeInterval = Date().timeIntervalSince1970,
+    now: TimeInterval = ProcessInfo.processInfo.systemUptime
+  ) -> [Entry] {
+    var current: [Data: (entry: Entry, since: TimeInterval)] = [:]
+    var result = [Entry]()
+    for frame in frames where frame.size > 0 {
+      let key = frame.id
+      let modified = Double(frame.ns) / 1e9
+      let since: TimeInterval
+      if firstScan && modified < startup - 5 {
+        since = now - 5
+      } else if let old = seen[key], old.entry == frame {
+        since = old.since
+      } else {
+        since = now
+      }
+      current[key] = (frame, since)
+      if now - since >= 5 && wall - modified >= Double(max(5, minAge)) {
+        result.append(frame)
+      }
+    }
+    firstScan = false
+    seen = current
+    return result
+  }
+}
+
 // One runner per job, serialized by the queue. Only the parent task edits state.
 final class Worker {
   let storage: Storage, options: Options, control: Control, folder: URL
@@ -78,11 +114,13 @@ final class Worker {
     }
     log("Created \(name.isEmpty ? "copy batch":name)")
   }
-  private func claim(_ frames: [Entry], final: Bool) throws {
+  private func claim(_ frames: [Entry]) throws {
     try create()
     for f in frames {
       try control.checkpoint()
       if batch.files.count >= options.batch { break }
+      // A writer can resume while earlier candidates are being claimed.
+      if let latest = try storage.info(f.name), latest != f { continue }
       control.update {
         $0.status = "Claiming"
         $0.names = f.name
@@ -123,7 +161,6 @@ final class Worker {
       try persist()
       if options.verbose { log("Accepted \(f.name) in \(batch.name)") }
     }
-    batch.final = final
     try persist()
   }
   private func matches(_ path: String, _ record: Record) throws -> Bool {
@@ -311,7 +348,6 @@ final class Worker {
       try JSONEncoder().encode(batch.files).write(to: history, options: .atomic)
     }
     log("Finished \(root.isEmpty ? "copy batch":root) — \(batch.files.count) files")
-    journal.finished = batch.final && !options.continuous
     journal.batch = nil
     try persist()
     control.update {
@@ -346,45 +382,40 @@ final class Worker {
   }
   private func execute(adopting: String?) async throws {
     try control.checkpoint()
+    var stability = PNGStability()
     try storage.ensure("oxygen")
     if let name = adopting, journal.batch == nil, !journal.finished, journal.completed == 0 {
       try adopt(name)
     }
     if journal.batch != nil { try await process(recovery: true) }
     var idle = 0
-    var previous = [Entry]()
     while !journal.finished {
       try control.checkpoint(boundary: true)
       var frames = Entry.sorted(try storage.list(""))
       if !storage.distributed {
         frames.removeAll { copied.contains($0.id) }
       }
+      frames.removeAll { $0.size == 0 }
       control.update { $0.total = journal.completed + frames.count }
-      if !frames.isEmpty && previous != frames { idle = 0 }
-      let final = frames.count <= 1 && idle >= options.idle
-      let cutoff = Date().timeIntervalSince1970 - Double(options.minAge)
-      let candidates = (final ? frames[...] : frames.dropLast()).filter {
-        options.minAge == 0 || Double($0.ns) / 1e9 <= cutoff
-      }
+      let candidates = stability.ready(frames, minAge: options.minAge)
+      if !frames.isEmpty { idle = 0 }
       if !candidates.isEmpty {
-        try claim(candidates, final: final)
+        try claim(candidates)
         try await process(recovery: false)
-        previous = []
-        idle = 0
         continue
       }
-      if final && frames.isEmpty && !options.continuous {
+      if frames.isEmpty && idle >= options.idle && !options.continuous {
         journal.finished = true
         try persist()
         break
       }
-      previous = frames
       control.update {
-        $0.status = "Watching (\(idle)/\(options.idle)s)"
+        $0.status = frames.isEmpty
+          ? "Watching (\(idle)/\(options.idle)s)" : "Waiting for stable PNGs"
         $0.names = frames.first?.name ?? ""
       }
       try await Task.sleep(nanoseconds: 1_000_000_000)
-      idle = min(options.idle, idle + 1)
+      if frames.isEmpty { idle = min(options.idle, idle + 1) }
     }
     control.update {
       $0.status = "Done"

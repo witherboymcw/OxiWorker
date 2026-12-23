@@ -10,11 +10,17 @@ A native iPhone and iPad PNG worker for iOS 16 and later. The checked-in Xcode p
 
 ### First job
 
+Choose a folder containing PNGs to process. All PNG names are accepted directly in that folder. Existing files older than five seconds can start immediately. New and changed files must stay stable for five seconds. A longer minimum age can delay processing. Distributed results stay in `oxygen/`.
+
 - **Distributed** — Open Locations → Add SMB server. Enter a host without a URL scheme, a share and optionally a slash-separated path. Supply credentials or select Guest. Test the connection or enumerate shares through IPC$ if permitted. Save, browse to the folder with the source frames, and tap Queue this folder.
 - **Standalone** — Open Locations → Browse Files for local storage, USB, iCloud Drive or a Files-connected share. Bookmarks can expire. Choose the folder again if access is revoked. This mode keeps source PNGs, writes to `oxygen/` and refuses to overwrite existing files. Move conflicting files aside before retrying. Use the built-in SMB client for shared work.
 - Start on Dashboard. Queue runs jobs sequentially. A continuous job keeps watching until stopped. Settings take effect when a job starts or resumes. Open a job in Queue to see per-file sizes. Logs can be exported and may include filenames and folder names.
 - Pause or stop at a checkpoint to preserve the current batch. Finish this batch stops before another scan. On restart, use Queue → Resume or Retry. Keep the app installed until all claimed batches have been committed. The ownership journal lives in Application Support.
 - A batch visible in the SMB browser may belong to a running POSIX worker. Only adopt it after independently verifying that its owner has stopped. See [the protocol](PROTOCOL.md) before doing this. Use disposable data to check server behavior first.
+
+### Clear the queue
+
+Swipe left on a task and choose Clear, or tap Clear All to clear inactive tasks. Active jobs stay in the queue. To bring back a job and its saved progress, open Queue → Cleared Tasks → Restore to Queue. Clearing a task never deletes images or recovery files.
 
 ## Build and test
 
