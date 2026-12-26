@@ -26,13 +26,8 @@ import SwiftUI
   }
   var running: Bool { current != nil }
   var resourceBlock: String? {
-    let s = ProcessInfo.processInfo.thermalState
-    let o = library.options
-    if (s == .critical && (o.critical || o.thermal)) || (s == .serious && o.thermal) {
-      return "Cooling down"
-    }
     let b = UIDevice.current.batteryState
-    if o.power && b != .charging && b != .full { return "Waiting for external power" }
+    if library.options.power && b != .charging && b != .full { return "Waiting for external power" }
     return nil
   }
   init() {
@@ -318,7 +313,7 @@ import SwiftUI
     if let reason = resourceBlock, control.request == .run {
       stop(.pause)
       pausedReason = reason
-      if library.options.autoResume || reason.contains("power") { resumeAfterResource = current }
+      resumeAfterResource = current
     }
     let m = control.snapshot
     let now = Date()
@@ -397,19 +392,19 @@ import SwiftUI
       subtitle: continuationSubtitle)
   }
   private var continuationSubtitle: String {
-    "\(metrics.completed) committed · \(metrics.status)"
+    "\(metrics.processed) processed · \(metrics.status)"
   }
   /// Progress is counted in thousandths so it advances while a batch is being compressed.
   private var continuationUnitsTotal: Int64 {
-    Int64(max(metrics.total, metrics.completed + 1)) * 1000
+    Int64(max(metrics.total, metrics.processed + 1, 1)) * 1000
   }
   private var continuationUnitsCompleted: Int64 {
-    let committed = Int64(max(0, metrics.completed)) * 1000
+    let processed = Int64(max(0, metrics.processed)) * 1000
     let batch =
       metrics.batchCount > 0
       ? Int64(min(metrics.batchCount, max(0, metrics.compressed))) * 1000 / Int64(metrics.batchCount)
       : 0
-    return min(committed + batch, continuationUnitsTotal)
+    return min(processed + batch, continuationUnitsTotal)
   }
   private func endAssertion() {
     if assertion != .invalid {

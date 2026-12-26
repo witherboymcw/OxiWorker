@@ -190,10 +190,7 @@ struct SettingsView: View {
           "Rayon manages CPU parallelism automatically. Job settings apply on the next start or resume."
         )
       }
-      Section("Power & temperature") {
-        Toggle("Pause at serious thermal pressure", isOn: o.thermal)
-        Toggle("Pause at critical pressure", isOn: o.critical)
-        Toggle("Resume after cooling", isOn: o.autoResume)
+      Section("Power") {
         Toggle("Require external power", isOn: o.power)
         Toggle("Keep screen awake", isOn: o.awake)
       }

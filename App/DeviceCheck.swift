@@ -79,6 +79,10 @@
           guard control.snapshot.completed == count, try store.list("").count == 1,
             try store.list("oxygen").count == count
           else { throw Failure("Unexpected counts") }
+          guard control.snapshot.processed == count, control.snapshot.total == count else {
+            throw Failure(
+              "Progress counts \(control.snapshot.processed)/\(control.snapshot.total) for \(count) PNGs")
+          }
           for f in try store.list("oxygen") {
             guard
               try store.read("oxygen/" + f.name, size: f.size) == (expected[f.name] ?? reference)

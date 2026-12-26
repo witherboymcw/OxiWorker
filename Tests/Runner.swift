@@ -292,17 +292,32 @@ final class TransientStorage: Storage, @unchecked Sendable {
     let wc = Control()
     var watchOptions = o
     watchOptions.idle = 2
+    try watch.mkdir("oxygen")
+    try watch.write("oxygen/frame_done.png", data: png)
+    try watch.write("oxygen/notes.txt", data: Data("not a PNG".utf8))
     try watch.write("frame_a.png", data: png)
     let watchWorker = try Worker(watch, watchOptions, wc, fresh())
     async let watching: Void = watchWorker.run()
     try await Task.sleep(nanoseconds: 400_000_000)
     try require(try watch.info("frame_a.png") != nil, "fresh PNG held")
+    try require(
+      wc.snapshot.processed == 1 && wc.snapshot.total == 2,
+      "oxygen PNG counts as processed, other files do not")
     try watch.write("frame_b.png", data: png)
     try await Task.sleep(nanoseconds: 2_000_000_000)
     try require(wc.snapshot.completed == 0, "stability precedes idle timeout")
+    try require(
+      wc.snapshot.processed == 1 && wc.snapshot.total == 3, "new frame raises the total")
+    for _ in 0..<120 where wc.snapshot.completed < 2 {
+      try require(wc.snapshot.total >= 3, "total never dips while a batch runs")
+      try await Task.sleep(nanoseconds: 100_000_000)
+    }
     try await watching
     try require(wc.snapshot.completed == 2, "final")
-    try require(try watch.list("oxygen").count == 2, "retain both outputs")
+    try require(
+      wc.snapshot.processed == 3 && wc.snapshot.total == 3,
+      "final progress is oxygen PNGs over total PNGs")
+    try require(try watch.list("oxygen").filter(\.eligible).count == 3, "retain all outputs")
     try require(try watch.list("").map(\.name) == ["oxygen"], "no returned sources")
 
     // Persistent retries (> 4 failures), device cache spill/restore, and batch tracking

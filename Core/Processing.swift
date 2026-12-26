@@ -6,7 +6,7 @@ struct Options: Codable {
   var level = 7, strip = 2, alpha = false, zopfli = false, verify = false
   var batch = 50, idle = 30, minAge = 5, continuous = false
   var downloads = 2, uploads = 2, prefetch = 2, memoryMB = 0
-  var thermal = true, critical = true, autoResume = true, power = false, awake = false
+  var power = false, awake = false
   var persistentRetries = true, maxRetryDelay = 60
   var verbose = false, worker = "OxiWorker", identifier = UUID()
   init() {}
@@ -26,9 +26,6 @@ struct Options: Codable {
     uploads = try c.decodeIfPresent(Int.self, forKey: .uploads) ?? d.uploads
     prefetch = try c.decodeIfPresent(Int.self, forKey: .prefetch) ?? d.prefetch
     memoryMB = try c.decodeIfPresent(Int.self, forKey: .memoryMB) ?? d.memoryMB
-    thermal = try c.decodeIfPresent(Bool.self, forKey: .thermal) ?? d.thermal
-    critical = try c.decodeIfPresent(Bool.self, forKey: .critical) ?? d.critical
-    autoResume = try c.decodeIfPresent(Bool.self, forKey: .autoResume) ?? d.autoResume
     power = try c.decodeIfPresent(Bool.self, forKey: .power) ?? d.power
     awake = try c.decodeIfPresent(Bool.self, forKey: .awake) ?? d.awake
     persistentRetries =
@@ -100,7 +97,13 @@ enum Engine {
 
 struct Metrics {
   var status = "Ready", batch = "", names = ""
-  var total = 0, completed = 0, skipped = 0, failed = 0, compressed = 0, batchCount = 0
+  /// PNGs in oxygen/ at the last refresh. Folder-wide: includes commits from
+  /// other workers and earlier sessions.
+  var processed = 0
+  /// processed + frames claimed by this worker + eligible PNGs in the source folder.
+  var total = 0
+  /// Committed by this worker only.
+  var completed = 0, skipped = 0, failed = 0, compressed = 0, batchCount = 0
   var input = 0, output = 0, received = 0, sent = 0
 }
 struct Halt: Error {}

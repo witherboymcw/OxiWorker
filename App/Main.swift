@@ -166,10 +166,10 @@ struct Dashboard: View {
         }
       }
       Section("Progress") {
-        ProgressView(value: Double(m.completed), total: Double(max(m.total, m.completed, 1))) {
-          Text("Committed")
+        ProgressView(value: Double(m.processed), total: Double(max(m.total, m.processed, 1))) {
+          Text("Processed")
         } currentValueLabel: {
-          Text("\(m.completed) / \(m.total)").monospacedDigit()
+          Text("\(m.processed) / \(m.total)").monospacedDigit()
         }
         if !m.batch.isEmpty {
           Text(m.batch).font(.caption.monospaced()).textSelection(.enabled)
@@ -183,7 +183,8 @@ struct Dashboard: View {
           Text("\(m.compressed) / \(m.batchCount)").monospacedDigit()
         }.tint(.teal)
         if !m.names.isEmpty { Text(m.names).lineLimit(4).font(.caption) }
-        LabeledContent("Pending", value: "\(max(0,m.total-m.completed))")
+        LabeledContent("Pending", value: "\(max(0,m.total-m.processed))")
+        LabeledContent("Committed by this device", value: "\(m.completed)")
         LabeledContent("Claimed elsewhere", value: "\(m.skipped)")
         LabeledContent("Failed", value: "\(m.failed)")
       }
@@ -198,7 +199,7 @@ struct Dashboard: View {
         LabeledContent(
           "Estimated remaining",
           value: m.completed > 0
-            ? duration(Int(seconds * Double(max(0, m.total - m.completed)))) : "—")
+            ? duration(Int(seconds * Double(max(0, m.total - m.processed)))) : "—")
         LabeledContent("Download", value: bytes(model.down) + "/s")
         LabeledContent("Upload", value: bytes(model.up) + "/s")
       }

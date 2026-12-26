@@ -50,6 +50,11 @@ final class Worker {
   let onBatchChange: @Sendable (String?) -> Void
   private var journal: Journal
   private var copied = Set<Data>()
+  /// PNGs found in oxygen/ at the last refresh, plus this worker's commits since.
+  private var oxygenCount = 0
+  private var oxygenChecked = Date.distantPast
+  /// Eligible PNGs still unclaimed in the source folder as of the last scan.
+  private var remainingFrames = 0
   private var stateURL: URL { folder.appendingPathComponent("state.json") }
   private var batch: Batch {
     get { journal.batch! }
@@ -86,11 +91,35 @@ final class Worker {
       $0.input = journal.input
       $0.output = journal.output
       $0.skipped = journal.skipped
+      // A real oxygen/ listing follows as soon as the worker starts.
+      $0.processed = journal.completed
       $0.total = journal.completed + (journal.batch?.files.filter { !$0.released }.count ?? 0)
     }
   }
   private func persist() throws {
     try JSONEncoder().encode(journal).write(to: stateURL, options: .atomic)
+  }
+  /// Counts PNGs in oxygen/ so progress reflects the folder rather than only
+  /// this worker's commits. Listing a large folder over SMB is expensive, so
+  /// refreshes are throttled.
+  private func refreshOxygen() throws {
+    let listed = try storage.list("oxygen").filter { $0.eligible && $0.size > 0 }.count
+    oxygenCount = max(oxygenCount, listed)
+    oxygenChecked = Date()
+  }
+  private func refreshOxygenIfDue() throws {
+    guard Date().timeIntervalSince(oxygenChecked) >= 5 else { return }
+    try refreshOxygen()
+  }
+  /// Publishes folder-based progress: PNGs in oxygen/ against oxygen/ plus files
+  /// claimed by this worker and PNGs still waiting in the source folder.
+  private func publish(_ change: (inout Metrics) -> Void = { _ in }) {
+    let claimed = journal.batch?.files.filter { !$0.released && !$0.committed }.count ?? 0
+    control.update { metrics in
+      change(&metrics)
+      metrics.processed = oxygenCount
+      metrics.total = oxygenCount + claimed + remainingFrames
+    }
   }
   static func seed() -> String { "poxi_\(Int64.random(in:Int64.min...Int64.max))" }
   static func validBatch(_ s: String) -> Bool {
@@ -147,10 +176,8 @@ final class Worker {
               batch.claiming = nil
               journal.skipped += 1
               try persist()
-              control.update {
-                $0.total = max($0.completed, $0.total - 1)
-                $0.skipped += 1
-              }
+              remainingFrames = max(0, remainingFrames - 1)
+              publish { $0.skipped += 1 }
               if options.verbose { log("Claim lost — \(f.name)") }
               continue
             }
@@ -162,7 +189,9 @@ final class Worker {
         batch.claiming = nil
       }
       batch.files.append(Record(entry: f))
+      if storage.distributed { remainingFrames = max(0, remainingFrames - 1) }
       try persist()
+      publish()
       if options.verbose { log("Accepted \(f.name) in \(batch.name)") }
     }
     try persist()
@@ -317,6 +346,7 @@ final class Worker {
         guard let published = try storage.info(target), published.kind == .file,
           published.size == r.size
         else { throw Failure("Commit not confirmed — \(target)") }
+        if !r.committed { oxygenCount += 1 }
         batch.files[i].committed = true
         try persist()
         if storage.distributed {
@@ -337,7 +367,8 @@ final class Worker {
         journal.input += f.size
         journal.output += r.size!
         try persist()
-        control.update {
+        if !storage.distributed { remainingFrames = max(0, remainingFrames - 1) }
+        publish {
           $0.completed = journal.completed
           $0.input = journal.input
           $0.output = journal.output
@@ -409,6 +440,7 @@ final class Worker {
     try control.checkpoint()
     var stability = PNGStability()
     try storage.ensure("oxygen")
+    try refreshOxygen()
     if let name = adopting, journal.batch == nil, !journal.finished, journal.completed == 0 {
       try adopt(name)
     }
@@ -421,7 +453,9 @@ final class Worker {
         frames.removeAll { copied.contains($0.id) }
       }
       frames.removeAll { $0.size == 0 }
-      control.update { $0.total = journal.completed + frames.count }
+      try refreshOxygenIfDue()
+      remainingFrames = frames.count
+      publish()
       let candidates = stability.ready(frames, minAge: options.minAge)
       if !frames.isEmpty { idle = 0 }
       if !candidates.isEmpty {
@@ -442,9 +476,10 @@ final class Worker {
       try await Task.sleep(nanoseconds: 1_000_000_000)
       if frames.isEmpty { idle = min(options.idle, idle + 1) }
     }
-    control.update {
+    try refreshOxygen()
+    remainingFrames = 0
+    publish {
       $0.status = "Done"
-      $0.total = journal.completed
       $0.names = ""
     }
   }
