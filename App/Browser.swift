@@ -28,6 +28,24 @@ struct Locations: View {
   @State private var place: Location?
   var body: some View {
     List {
+      if let last = model.library.lastBatch {
+        Section("Continue where you left off") {
+          Button {
+            model.continueLastBatch()
+          } label: {
+            VStack(alignment: .leading, spacing: 4) {
+              Label("Resume \(last.batch)", systemImage: "arrow.counterclockwise.circle.fill")
+                .font(.headline)
+              Text(last.location.source).font(.subheadline).foregroundStyle(.secondary)
+            }
+          }.disabled(model.running)
+          Button {
+            place = last.location
+          } label: {
+            Label("Open folder", systemImage: "folder")
+          }
+        }
+      }
       Section {
         ForEach(model.library.servers) { server in
           Button {
@@ -214,6 +232,19 @@ struct Browser: View {
   @State private var create = false
   @State private var name = ""
   @State private var recovery = ""
+  @State private var choosingFolders = false
+  @State private var folders = [Location]()
+
+  private func queueCandidates(_ entries: [Entry]) -> [Location] {
+    entries.compactMap { entry in
+      guard entry.kind == .directory, !Worker.validBatch(entry.name) else { return nil }
+      var child = location
+      child.id = UUID()
+      child.path = join(location.path, entry.name)
+      return child
+    }
+  }
+
   var body: some View {
     List {
       Section {
@@ -232,6 +263,11 @@ struct Browser: View {
         } else if !issue.isEmpty {
           Text(issue).foregroundStyle(.red)
         } else {
+          if !folders.isEmpty {
+            Button { choosingFolders = true } label: {
+              Label("Select folders to queue", systemImage: "folder.badge.plus")
+            }
+          }
           LabeledContent("Eligible PNG frames", value: String(count))
           Button {
             model.enqueue(location)
@@ -248,7 +284,14 @@ struct Browser: View {
                 Button {
                   recovery = entry.name
                 } label: {
-                  Label(entry.name, systemImage: "arrow.counterclockwise.circle")
+                  VStack(alignment: .leading, spacing: 2) {
+                    Label(entry.name, systemImage: "arrow.counterclockwise.circle")
+                    if model.library.lastBatch?.batch == entry.name
+                      && model.library.lastBatch?.location.source == location.source
+                    {
+                      Text("Last active batch").font(.caption).foregroundStyle(.teal)
+                    }
+                  }
                 }
               } else {
                 Label(entry.name, systemImage: "folder")
@@ -266,6 +309,9 @@ struct Browser: View {
         }
       }
     }.navigationTitle(location.title)
+      .sheet(isPresented: $choosingFolders) {
+        FolderSelection(folders: folders)
+      }
       .toolbar {
         Button {
           create = true
@@ -317,13 +363,64 @@ struct Browser: View {
           rows.filter(\.eligible).count
         )
       }.value
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled, location.path == loc.path else { return }
       entries = result.0
+      folders = queueCandidates(entries)
       count = result.1
     } catch {
+      guard !Task.isCancelled, location.path == loc.path else { return }
       issue = error.localizedDescription
       model.event(issue)
     }
     loading = false
+  }
+}
+
+private struct FolderSelection: View {
+  @EnvironmentObject private var model: Model
+  @Environment(\.dismiss) private var dismiss
+  let folders: [Location]
+  @State private var selection = Set<String>()
+
+  var body: some View {
+    let available = folders.filter { !model.hasUnfinishedJob($0) }
+    let chosen = available.filter { selection.contains($0.path) }
+    NavigationStack {
+      List {
+        Section {
+          Button(chosen.count == available.count ? "Deselect all" : "Select all") {
+            selection = chosen.count == available.count ? [] : Set(available.map(\.path))
+          }.disabled(available.isEmpty)
+          ForEach(folders, id: \.path) { folder in
+            let queued = model.hasUnfinishedJob(folder)
+            Button {
+              if !selection.insert(folder.path).inserted { selection.remove(folder.path) }
+            } label: {
+              HStack {
+                Image(systemName: selection.contains(folder.path) ? "checkmark.circle.fill" : "circle")
+                Text((folder.path as NSString).lastPathComponent).foregroundStyle(.primary)
+                Spacer()
+                if queued { Text("Already queued").font(.caption) }
+              }
+            }
+            .disabled(queued)
+            .accessibilityAddTraits(selection.contains(folder.path) ? .isSelected : [])
+          }
+        } footer: {
+          Text("Folders run one at a time in the order shown. You can reorder pending folders in Queue.")
+        }
+      }
+      .navigationTitle("Select folders")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Queue (\(chosen.count))") {
+            dismiss()
+            model.enqueueFolders(chosen)
+          }.disabled(chosen.isEmpty)
+        }
+      }
+    }
   }
 }

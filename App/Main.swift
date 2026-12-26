@@ -52,7 +52,16 @@ struct Root: View {
     }.navigationTitle(sections[n].0)
   }
   var body: some View {
-    if size == .regular {
+    if #available(iOS 18.0, *) {
+      TabView(selection: $model.section) {
+        ForEach(0..<sections.count, id: \.self) { n in
+          Tab(sections[n].0, systemImage: sections[n].1, value: n) {
+            NavigationStack { page(n) }
+          }
+        }
+      }
+      .tabViewStyle(.sidebarAdaptable)
+    } else if size == .regular {
       NavigationSplitView {
         List(
           selection: Binding<Int?>(
@@ -97,6 +106,16 @@ struct ChooseSourceButton: View {
   }
 }
 
+struct AddFoldersButton: View {
+  @EnvironmentObject private var model: Model
+
+  var body: some View {
+    Button { model.section = 1 } label: {
+      Label("Add folders to queue", systemImage: "folder.badge.plus")
+    }
+  }
+}
+
 struct Dashboard: View {
   @EnvironmentObject var model: Model
   @State private var stopping = false
@@ -138,6 +157,13 @@ struct Dashboard: View {
           Text("Choose a folder of PNGs to start a job.").foregroundStyle(.secondary)
         }
         controls
+        if model.running {
+          let pending = model.library.queued.filter { $0.state == .pending }
+          if let next = pending.first {
+            LabeledContent("Up next (\(pending.count) pending)", value: next.location.source)
+          }
+          AddFoldersButton()
+        }
       }
       Section("Progress") {
         ProgressView(value: Double(m.completed), total: Double(max(m.total, m.completed, 1))) {
@@ -145,7 +171,11 @@ struct Dashboard: View {
         } currentValueLabel: {
           Text("\(m.completed) / \(m.total)").monospacedDigit()
         }
-        if !m.batch.isEmpty { Text(m.batch).font(.caption.monospaced()).textSelection(.enabled) }
+        if !m.batch.isEmpty {
+          Text(m.batch).font(.caption.monospaced()).textSelection(.enabled)
+        } else if let job = model.job, let active = Model.activeBatch(job) {
+          Text(active).font(.caption.monospaced()).textSelection(.enabled)
+        }
         ProgressView(value: Double(m.compressed), total: Double(max(m.batchCount, m.compressed, 1)))
         {
           Text("Batch compressed")
@@ -214,6 +244,17 @@ struct Dashboard: View {
           systemImage: "play.fill"
         ).frame(maxWidth: .infinity)
       }.buttonStyle(.borderedProminent)
+    } else if let last = model.library.lastBatch {
+      VStack(spacing: 8) {
+        Button {
+          model.continueLastBatch()
+        } label: {
+          Label("Continue \(last.batch)", systemImage: "arrow.counterclockwise.circle.fill")
+            .frame(maxWidth: .infinity)
+        }.buttonStyle(.borderedProminent)
+        Text(last.location.source).font(.caption).foregroundStyle(.secondary)
+        ChooseSourceButton()
+      }
     } else {
       ChooseSourceButton()
     }

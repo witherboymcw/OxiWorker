@@ -13,6 +13,7 @@ struct Credentials: Codable {
 // The bounded pipeline limits the number of simultaneous leases.
 final class Network: Storage, @unchecked Sendable {
   let distributed = true
+  let retryTransient = true
   private let config: Server, auth: Credentials
   private let lock = NSLock()
   private var idle = [OpaquePointer]()
@@ -56,7 +57,7 @@ final class Network: Storage, @unchecked Sendable {
       } catch {
         if let ctx = leased { smb2_destroy_context(ctx) }
         guard retry || leased == nil, let failure = error as? IOFailure, failure.transient,
-          attempt < 4
+          attempt < 2
         else { throw error }
         report("Reconnecting — \(failure.localizedDescription)")
         Thread.sleep(forTimeInterval: Double(1 << attempt))

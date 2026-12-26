@@ -1,3 +1,4 @@
+import SwiftUI
 import Foundation
 import Security
 
@@ -82,6 +83,13 @@ struct Job: Identifiable, Codable {
   var count = 0
   var folder: URL { Library.root.appendingPathComponent(id.uuidString) }
 }
+struct RememberedBatch: Codable {
+  var location: Location
+  var batch: String
+  var jobID: UUID?
+  var updated = Date()
+}
+
 struct Library: Codable {
   static let root = FileManager.default.urls(
     for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("OxiWorker")
@@ -90,6 +98,7 @@ struct Library: Codable {
   var servers = [Server]()
   var recent = [Location]()
   var jobs = [Job]()
+  var lastBatch: RememberedBatch?
   var queued: [Job] { jobs.filter { $0.cleared != true } }
   var clearedTasks: [Job] { jobs.filter { $0.cleared == true } }
 
@@ -105,6 +114,18 @@ struct Library: Codable {
   }
 
   var events = [String]()
+  mutating func movePendingJobs(from source: IndexSet, to destination: Int) {
+    var pendingIndices = [Int]()
+    for i in jobs.indices where jobs[i].cleared != true && jobs[i].state == .pending {
+      pendingIndices.append(i)
+    }
+    var pendingJobs = pendingIndices.map { jobs[$0] }
+    pendingJobs.move(fromOffsets: source, toOffset: destination)
+    for (offset, idx) in pendingIndices.enumerated() {
+      jobs[idx] = pendingJobs[offset]
+    }
+  }
+
   func save() throws {
     try FileManager.default.createDirectory(at: Self.root, withIntermediateDirectories: true)
     try JSONEncoder().encode(self).write(to: Self.file, options: .atomic)

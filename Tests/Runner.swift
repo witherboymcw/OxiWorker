@@ -38,6 +38,49 @@ final class Interrupted: Storage, @unchecked Sendable {
   }
 }
 
+final class TransientStorage: Storage, @unchecked Sendable {
+  let disk: Disk
+  let distributed = true
+  let retryTransient = true
+  private let lock = NSLock()
+  var remainingFailures: Int
+  var failOnWrite: Bool
+  var readCount = 0
+  init(_ disk: Disk, failures: Int, failOnWrite: Bool = false) {
+    self.disk = disk
+    self.remainingFailures = failures
+    self.failOnWrite = failOnWrite
+  }
+  private func maybeFail(_ path: String) throws {
+    let shouldFail = lock.withLock {
+      if remainingFailures > 0 {
+        remainingFailures -= 1
+        return true
+      }
+      return false
+    }
+    if shouldFail { throw IOFailure(code: ECONNRESET, path: path) }
+  }
+  func list(_ p: String) throws -> [Entry] {
+    if !failOnWrite { try maybeFail(p) }
+    return try disk.list(p)
+  }
+  func info(_ p: String) throws -> Entry? { try disk.info(p) }
+  func mkdir(_ p: String) throws { try disk.mkdir(p) }
+  func move(_ a: String, _ b: String, replace: Bool) throws {
+    try disk.move(a, b, replace: replace)
+  }
+  func remove(_ p: String, directory: Bool) throws { try disk.remove(p, directory: directory) }
+  func read(_ p: String, size: Int) throws -> Data {
+    lock.withLock { readCount += 1 }
+    return try disk.read(p, size: size)
+  }
+  func write(_ p: String, data: Data) throws {
+    if failOnWrite { try maybeFail(p) }
+    try disk.write(p, data: data)
+  }
+}
+
 @main struct Tests {
   static func main() async {
     do {
@@ -261,5 +304,50 @@ final class Interrupted: Storage, @unchecked Sendable {
     try require(wc.snapshot.completed == 2, "final")
     try require(try watch.list("oxygen").count == 2, "retain both outputs")
     try require(try watch.list("").map(\.name) == ["oxygen"], "no returned sources")
+
+    // Persistent retries (> 4 failures), device cache spill/restore, and batch tracking
+    let retryDisk = Disk(try fresh(), distributed: true)
+    try retryDisk.write("retry.png", data: png)
+    let retryStore = TransientStorage(retryDisk, failures: 6, failOnWrite: false)
+    var retryOptions = o
+    retryOptions.maxRetryDelay = 1
+    let retryState = try fresh()
+    final class BatchRecorder: @unchecked Sendable {
+      private let lock = NSLock()
+      private var items = [String?]()
+      func record(_ b: String?) { lock.withLock { items.append(b) } }
+      var values: [String?] { lock.withLock { items } }
+    }
+    let recorder = BatchRecorder()
+    let retryControl = Control()
+    try await Worker(
+      retryStore, retryOptions, retryControl, retryState,
+      onBatchChange: { recorder.record($0) }
+    ).run()
+    let seenBatches = recorder.values
+    try require(retryControl.snapshot.completed == 1, "persistent retry completed")
+    try require(
+      seenBatches.count == 2 && (seenBatches.first ?? nil).map(Worker.validBatch) == true
+        && seenBatches.last == .some(nil), "batch tracking")
+
+    let spillDisk = Disk(try fresh(), distributed: true)
+    try spillDisk.write("spill.png", data: png)
+    let spillState = try fresh()
+    let failingUpload = Interrupted(spillDisk, .write)
+    do {
+      try await Worker(failingUpload, o, Control(), spillState).run()
+      throw Failure("expected upload failure")
+    } catch {}
+    let cacheDir = spillState.appendingPathComponent("cache", isDirectory: true)
+    let cachedFiles = try fm.contentsOfDirectory(atPath: cacheDir.path)
+    try require(cachedFiles.contains { $0.hasSuffix(".out") }, "spilled compressed output to device storage")
+    let resumeStore = TransientStorage(spillDisk, failures: 0, failOnWrite: false)
+    var noVerify = o
+    noVerify.verify = false
+    let resumeControl = Control()
+    try await Worker(resumeStore, noVerify, resumeControl, spillState).run()
+    try require(resumeControl.snapshot.completed == 1, "resumed from device cache")
+    try require(!fm.fileExists(atPath: cacheDir.path), "cleared device cache after completion")
+    print("PASS persistent retries (>4), device cache spill/restore, and poxi_* batch tracking")
   }
 }

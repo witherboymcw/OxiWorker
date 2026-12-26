@@ -11,32 +11,39 @@ struct QueueView: View {
           ChooseSourceButton()
         }
       }
-      ForEach(model.library.queued) { job in
+      let pending = model.library.queued.filter { $0.state == .pending }
+      if model.running || !pending.isEmpty {
+        Section {
+          if !model.running {
+            Button {
+              model.start()
+              model.section = 0
+            } label: {
+              Label("Start queue", systemImage: "play.fill")
+            }
+          }
+          AddFoldersButton()
+        } footer: {
+          Text("After each folder finishes successfully, the next pending folder starts automatically.")
+        }
+      }
+      if !pending.isEmpty {
+        Section("Pending (drag to reorder)") {
+          ForEach(pending) { job in
+            jobRow(job)
+          }
+          .onMove { source, destination in
+            model.movePendingJobs(from: source, to: destination)
+          }
+        }
+      }
+
+      let others = model.library.queued.filter { $0.state != .pending }
+      ForEach(others) { job in
         Section(job.state.rawValue.capitalized) {
-          NavigationLink {
-            Results(job: job)
-          } label: {
-            VStack(alignment: .leading, spacing: 5) {
-              Text(job.location.source).font(.headline)
-              Text(
-                job.location.title
-                  + " · \(job.id == model.current ? model.metrics.completed:job.count) committed"
-              ).foregroundStyle(.secondary)
-              if let adoption = job.adoption { Text("Recovery · " + adoption) }
-              if let issue = job.issue {
-                Text(issue).font(.caption).foregroundStyle(.red).textSelection(.enabled)
-              }
-            }
-          }
-          .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if job.state != .active {
-              Button { model.clearTasks(job.id) } label: {
-                Label("Clear", systemImage: "archivebox")
-              }.tint(.orange)
-            }
-          }
+          jobRow(job)
           if job.state != .completed && job.state != .active {
-            Button(job.state == .pending ? "Start" : job.state == .failed ? "Retry" : "Resume") {
+            Button(job.state == .failed ? "Retry" : "Resume") {
               model.start(job.id)
               model.section = 0
             }.disabled(model.running)
@@ -72,6 +79,31 @@ struct QueueView: View {
           } message: {
             Text("Active work continues. You can restore other jobs from Cleared Tasks. No files will be deleted.")
           }
+      }
+    }
+  }
+
+  private func jobRow(_ job: Job) -> some View {
+    NavigationLink {
+      Results(job: job)
+    } label: {
+      VStack(alignment: .leading, spacing: 5) {
+        Text(job.location.source).font(.headline)
+        Text(
+          job.location.title
+            + " · \(job.id == model.current ? model.metrics.completed:job.count) committed"
+        ).foregroundStyle(.secondary)
+        if let adoption = job.adoption { Text("Recovery · " + adoption) }
+        if let issue = job.issue {
+          Text(issue).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+        }
+      }
+    }
+    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+      if job.state != .active {
+        Button { model.clearTasks(job.id) } label: {
+          Label("Clear", systemImage: "archivebox")
+        }.tint(.orange)
       }
     }
   }
@@ -146,6 +178,7 @@ struct SettingsView: View {
         Stepper("Downloads · \(o.downloads.wrappedValue)", value: o.downloads, in: 1...8)
         Stepper("Uploads · \(o.uploads.wrappedValue)", value: o.uploads, in: 1...8)
         Stepper("Prefetch · \(o.prefetch.wrappedValue)", value: o.prefetch, in: 1...16)
+        Toggle("Persistent retries on disconnect", isOn: o.persistentRetries)
         Picker("Input buffers", selection: o.memoryMB) {
           Text("Automatic").tag(0)
           ForEach([32, 64, 96, 128, 192, 256], id: \.self) { Text("\($0) MiB").tag($0) }

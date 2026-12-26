@@ -13,7 +13,7 @@ struct IOFailure: LocalizedError {
   var transient: Bool {
     [
       EIO, ETIMEDOUT, ENOTCONN, ECONNRESET, ECONNREFUSED, EPIPE, ENETDOWN, ENETUNREACH,
-      EHOSTUNREACH, ECONNABORTED, EAGAIN, EBUSY,
+      EHOSTUNREACH, EHOSTDOWN, ENETRESET, ESHUTDOWN, ENXIO, ECONNABORTED, EAGAIN, EBUSY,
     ].contains(code)
   }
   var errorDescription: String? { "\(path) — \(String(cString:strerror(code))) (\(code))" }
@@ -55,6 +55,7 @@ func join(_ base: String, _ name: String) -> String { base.isEmpty ? name : base
 
 protocol Storage: AnyObject, Sendable {
   var distributed: Bool { get }
+  var retryTransient: Bool { get }
   func list(_ path: String) throws -> [Entry]
   func info(_ path: String) throws -> Entry?
   func mkdir(_ path: String) throws
@@ -64,6 +65,7 @@ protocol Storage: AnyObject, Sendable {
   func write(_ path: String, data: Data) throws
 }
 extension Storage {
+  var retryTransient: Bool { false }
   func ensure(_ path: String) throws {
     // Only for shared oxygen/ and owned done/. Exclusive batch creation never
     // takes this path. Some servers report a generic error on existing folders.

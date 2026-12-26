@@ -35,6 +35,7 @@
 		50620B008F84380B761596AF /* smb2-data-filesystem-info.c in Sources */ = {isa = PBXBuildFile; fileRef = C981178FEE1F59E3EE324325 /* smb2-data-filesystem-info.c */; };
 		545E6D045DF7F31DFD90F8E4 /* usha.c in Sources */ = {isa = PBXBuildFile; fileRef = 9A6F3B6A3CA5A18DB658A1BB /* usha.c */; };
 		5DCE233A330F1718D2BF1CF8 /* smb2-cmd-oplock-break.c in Sources */ = {isa = PBXBuildFile; fileRef = 745E96385DB968721B5B388C /* smb2-cmd-oplock-break.c */; };
+		63ECD5B0BF229B8D69659B0A /* ContinuedProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3CA4D51B7DF56CB55721195 /* ContinuedProcessing.swift */; };
 		680F1C559B588B55734B6313 /* smb2-data-security-descriptor.c in Sources */ = {isa = PBXBuildFile; fileRef = 654184DC54B54CFEF4C07392 /* smb2-data-security-descriptor.c */; };
 		68478C73C4AF4CBE731ACD41 /* smb2-share-enum.c in Sources */ = {isa = PBXBuildFile; fileRef = 0ABDB1A19DDD47614E6783D3 /* smb2-share-enum.c */; };
 		6E7037A7E48B626D245B401F /* hmac-md5.c in Sources */ = {isa = PBXBuildFile; fileRef = 9F04E3D9158272B3B7ADF49B /* hmac-md5.c */; };
@@ -174,6 +175,7 @@
 		E3674740ABC74781C7B067A8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E738665C3523FC0EBC5376DE /* Network.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Network.swift; sourceTree = "<group>"; };
 		E96E24F3A0650AFAEC75FC3D /* timestamps.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = timestamps.c; sourceTree = "<group>"; };
+		F3CA4D51B7DF56CB55721195 /* ContinuedProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContinuedProcessing.swift; sourceTree = "<group>"; };
 		F6E1CD9DADC400D16F015D47 /* smb2-cmd-ioctl.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-ioctl.c"; sourceTree = "<group>"; };
 		F9B67A67AE05C400908BF13A /* pdu.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = pdu.c; sourceTree = "<group>"; };
 		FB54428DCA4B55E6A65CD6BE /* hmac.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = hmac.c; sourceTree = "<group>"; };
@@ -302,6 +304,7 @@
 			children = (
 				E3674740ABC74781C7B067A8 /* Assets.xcassets */,
 				72432406D3A2C6D563566F29 /* Browser.swift */,
+				F3CA4D51B7DF56CB55721195 /* ContinuedProcessing.swift */,
 				0F2FDB2B46A707EEE01522FC /* DeviceCheck.swift */,
 				1B0852F44AC56BB1DC72FD06 /* Info.plist */,
 				B3C83B33FED29B4721F560E9 /* Locations.swift */,
@@ -413,6 +416,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AB986712A8709B15721BCCF7 /* Browser.swift in Sources */,
+				63ECD5B0BF229B8D69659B0A /* ContinuedProcessing.swift in Sources */,
 				2C5CF7B1BCD90B39D309F0E6 /* DeviceCheck.swift in Sources */,
 				B8D742E30CEDCEE138C25640 /* Locations.swift in Sources */,
 				146769793044AC5B4C48C476 /* Main.swift in Sources */,

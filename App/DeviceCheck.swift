@@ -25,6 +25,12 @@
           queue.restoreTask(stopped.id)
           guard queue.queued.first?.id == stopped.id, queue.queued.first?.count == 120,
             queue.clearedTasks.count == 1 else { throw Failure("Queue restore failed") }
+          queue.lastBatch = RememberedBatch(
+            location: source, batch: "poxi_-99", jobID: stopped.id)
+          queue = try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(queue))
+          guard queue.lastBatch?.batch == "poxi_-99", queue.lastBatch?.jobID == stopped.id else {
+            throw Failure("RememberedBatch round-trip failed")
+          }
           let src = tmp.appendingPathComponent("test")
           try fm.createDirectory(at: src, withIntermediateDirectories: true)
           let store = Disk(src, distributed: true)
@@ -32,6 +38,13 @@
             base64Encoded:
               "iVBORw0KGgoAAAANSUhEUgAAACAAAAAUCAYAAADskT9PAAAAJklEQVR42u3ONwEAAAwDoC7/misjDyjgqmcvqcMEBAQEBAQEBAQeccYLx7ehHl4AAAAASUVORK5CYII="
           )!
+          let cache = DeviceCache(folder: tmp.appendingPathComponent("cache-test"))
+          let sampleID = Data("sample.png".utf8)
+          try cache.saveOutput(sampleID, data: reference)
+          guard cache.loadOutput(sampleID, expectedSize: reference.count, expectedHash: digest(reference)) == reference else {
+            throw Failure("DeviceCache round-trip failed")
+          }
+          cache.clear()
           // Add a valid ancillary chunk to an upstream CLI fixture.
           var input = reference
           input.insert(

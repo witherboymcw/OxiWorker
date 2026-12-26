@@ -16,10 +16,10 @@ import SwiftUI
   @Published var pendingAction = ""
   private var control = Control(), started = Date(), previous = Date(), base = 0
   private var idleBefore = false, dirty = false, readOnly = false
-  private var resumeAfterResource: UUID?, resumeAfterBackground: UUID?
+  private var resumeAfterResource: UUID?
   private var assertion = UIBackgroundTaskIdentifier.invalid
-  private var continued: BGTask?
-  private var identifier: String { (Bundle.main.bundleIdentifier ?? "") + ".worker.queue" }
+  private let continuation = ContinuedProcessing()
+  private var inBackground = false
   var job: Job? {
     library.queued.first { $0.id == (current ?? selected) }
       ?? library.queued.first { $0.state == .pending }
@@ -46,28 +46,27 @@ import SwiftUI
           library.jobs[i].issue = "Interrupted. Resume to check the batch."
           selected = library.jobs[i].id
         }
+        if library.lastBatch == nil {
+          for job in library.jobs.reversed() where job.state != .completed {
+            if let batch = Self.activeBatch(job) {
+              library.lastBatch = RememberedBatch(
+                location: job.location, batch: batch, jobID: job.id)
+              break
+            }
+          }
+        }
+        if selected == nil, let lastID = library.lastBatch?.jobID,
+          library.queued.contains(where: { $0.id == lastID && $0.state != .completed })
+        {
+          selected = lastID
+        }
       } catch {
         readOnly = true
         problem =
           "Cannot load queue. Local records have been preserved. \(error.localizedDescription)"
       }
     }
-    if #available(iOS 26.0, *) {
-      let registered = BGTaskScheduler.shared.register(
-        forTaskWithIdentifier: identifier, using: .main
-      ) { [weak self] task in
-        Task { @MainActor in
-          guard let self, self.running else {
-            task.setTaskCompleted(success: false)
-            return
-          }
-          self.continued = task
-          task.expirationHandler = { [weak self] in Task { @MainActor in self?.expire() } }
-          self.progress()
-        }
-      }
-      if !registered { event("Continued processing unavailable") }
-    }
+    continuation.onEnd = { [weak self] end in self?.continuationEnded(end) }
     save()
   }
   func save() {
@@ -91,7 +90,6 @@ import SwiftUI
     library.clearTasks(id)
     let removed = Set(library.clearedTasks.map(\.id))
     if let pending = resumeAfterResource, removed.contains(pending) { resumeAfterResource = nil }
-    if let pending = resumeAfterBackground, removed.contains(pending) { resumeAfterBackground = nil }
     if !running, let previous, removed.contains(previous) {
       selected = library.queued.first { $0.state == .pending }?.id
       metrics = Metrics()
@@ -109,7 +107,34 @@ import SwiftUI
     save()
   }
 
+  func movePendingJobs(from source: IndexSet, to destination: Int) {
+    guard !readOnly else { return }
+    library.movePendingJobs(from: source, to: destination)
+    if !running, resumeAfterResource == nil, job?.state == .pending {
+      selected = library.queued.first { $0.state == .pending }?.id
+    }
+    save()
+  }
+
   func enqueue(_ place: Location, adoption: String? = nil) {
+    if adoption == nil, let last = library.lastBatch,
+      last.location.server?.id == place.server?.id, last.location.path == place.path,
+      let jobID = last.jobID,
+      let idx = library.jobs.firstIndex(where: {
+        $0.id == jobID && $0.state != .completed && Self.activeBatch($0) == last.batch
+      })
+    {
+      library.jobs[idx].cleared = nil
+      selected = jobID
+      if !running {
+        metrics = Metrics()
+        elapsed = 0
+      }
+      event("Continuing \(last.batch) in \(place.source)")
+      save()
+      section = 0
+      return
+    }
     if let adoption,
       library.jobs.contains(where: {
         $0.state != .completed && $0.location.server?.id == place.server?.id
@@ -120,20 +145,63 @@ import SwiftUI
       problem = "This batch already has a job. Check Queue and Cleared Tasks before resuming."
       return
     }
-    let added = Job(location: place, adoption: adoption)
-    library.jobs.append(added)
-    library.recent.removeAll { $0.server?.id == place.server?.id && $0.source == place.source }
-    library.recent.insert(place, at: 0)
-    library.recent = Array(library.recent.prefix(12))
+    enqueueFolders([place], adoption: adoption)
+  }
+
+  func hasUnfinishedJob(_ place: Location) -> Bool {
+    library.jobs.contains {
+      $0.cleared != true && $0.state != .completed &&
+        $0.location.server?.id == place.server?.id &&
+        $0.location.bookmark == place.bookmark && $0.location.path == place.path
+    }
+  }
+
+  func enqueueFolders(_ places: [Location], adoption: String? = nil) {
+    guard !readOnly, !places.isEmpty else { return }
+    for place in places {
+      let added = Job(location: place, adoption: adoption)
+      library.jobs.append(added)
+      library.recent.removeAll { $0.server?.id == place.server?.id && $0.source == place.source }
+      library.recent.insert(place, at: 0)
+      library.recent = Array(library.recent.prefix(12))
+      event("Queued \(place.source)")
+    }
     if !running {
       selected = library.queued.first { $0.state == .pending }?.id
       metrics = Metrics()
       elapsed = 0
     }
-    event("Queued \(place.source)")
     save()
     section = 0
   }
+
+  func rememberBatch(_ job: Job, _ batch: String?) {
+    if let batch, !batch.isEmpty {
+      library.lastBatch = RememberedBatch(
+        location: job.location, batch: batch, jobID: job.id, updated: Date())
+      dirty = true
+    } else if library.lastBatch?.jobID == job.id {
+      library.lastBatch = nil
+      dirty = true
+    }
+  }
+
+  func continueLastBatch() {
+    guard !running, let last = library.lastBatch else { return }
+    if let jobID = last.jobID,
+      let idx = library.jobs.firstIndex(where: { $0.id == jobID && $0.state != .completed })
+    {
+      library.jobs[idx].cleared = nil
+      selected = jobID
+      section = 0
+      save()
+      start(jobID)
+    } else {
+      enqueue(last.location, adoption: last.batch)
+      start()
+    }
+  }
+
   static func activeBatch(_ job: Job) -> String? {
     guard let data = try? Data(contentsOf: job.folder.appendingPathComponent("state.json")) else {
       return nil
@@ -154,7 +222,6 @@ import SwiftUI
       return
     }
     resumeAfterResource = nil
-    resumeAfterBackground = nil
     pausedReason = nil
     current = job.id
     library.jobs[idx].state = .active
@@ -172,23 +239,20 @@ import SwiftUI
     if options.awake { UIApplication.shared.isIdleTimerDisabled = true }
     event("Starting \(job.location.source)")
     save()
-    if #available(iOS 26.0, *), UIApplication.shared.applicationState == .active {
-      let request = BGContinuedProcessingTaskRequest(
-        identifier: identifier, title: "Optimizing PNGs", subtitle: job.location.source)
-      request.strategy = .fail
-      do { try BGTaskScheduler.shared.submit(request) } catch {
-        event("System did not grant continued processing — \(error.localizedDescription)")
-      }
-    }
+    submitContinuation()
     let report: @Sendable (String) -> Void = { [weak self] message in
       Task { @MainActor in self?.event(message) }
+    }
+    let onBatchChange: @Sendable (String?) -> Void = { [weak self] batch in
+      Task { @MainActor in self?.rememberBatch(job, batch) }
     }
     Task {
       let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, Error> in
         do {
           let store = try job.location.open()
           (store as? Network)?.report = report
-          let runner = try Worker(store, options, token, job.folder, log: report)
+          let runner = try Worker(
+            store, options, token, job.folder, log: report, onBatchChange: onBatchChange)
           try await runner.run(adopting: job.adoption)
           return .success(())
         } catch { return .failure(error) }
@@ -211,6 +275,7 @@ import SwiftUI
     switch result {
     case .success:
       library.jobs[i].state = .completed
+      if library.lastBatch?.jobID == id { library.lastBatch = nil }
       success = true
       event("Completed \(metrics.completed) images")
     case .failure(let error) where error is Halt:
@@ -230,7 +295,6 @@ import SwiftUI
   }
   func stop(_ request: Control.Request) {
     resumeAfterResource = nil
-    resumeAfterBackground = nil
     pausedReason = nil
     control.request = request
     pendingAction =
@@ -249,9 +313,6 @@ import SwiftUI
     if dirty { save() }
     if !running {
       if let id = resumeAfterResource, resourceBlock == nil { start(id) }
-      if let id = resumeAfterBackground, UIApplication.shared.applicationState == .active {
-        start(id)
-      }
       return
     }
     if let reason = resourceBlock, control.request == .run {
@@ -267,41 +328,88 @@ import SwiftUI
     metrics = m
     previous = now
     elapsed = base + Int(now.timeIntervalSince(started))
-    progress()
+    reportContinuation()
   }
   func pressure() {
     control.pressure()
     event("Memory pressure — reducing buffered work")
   }
+
+  // MARK: - Scene Transitions
+
+  /// The scene left the foreground. Control Centre, Notification Centre (before iOS 27),
+  /// the app switcher and system alerts only make the scene inactive, which never reaches
+  /// this path and never interrupts processing.
   func background() {
+    inBackground = true
     save()
-    if running && continued == nil && assertion == .invalid {
-      assertion = UIApplication.shared.beginBackgroundTask(withName: "Finish PNG checkpoint") {
-        [weak self] in
-        Task { @MainActor in self?.expire() }
-      }
-      if assertion == .invalid { expire() }
+    guard running, !continuation.isActive, assertion == .invalid else { return }
+    assertion = UIApplication.shared.beginBackgroundTask(withName: "Finish PNG checkpoint") {
+      [weak self] in
+      Task { @MainActor in self?.assertionExpired() }
     }
+    if assertion == .invalid { assertionExpired() }
   }
   func foreground() {
+    inBackground = false
     endAssertion()
+    if running && !continuation.isActive { submitContinuation() }
     tick()
   }
-  private func progress() {
-    if #available(iOS 26.0, *), let task = continued as? BGContinuedProcessingTask {
-      task.progress.totalUnitCount = Int64(max(metrics.total, metrics.completed + 1))
-      task.progress.completedUnitCount = Int64(metrics.completed)
-      task.updateTitle(
-        "Optimizing PNGs", subtitle: "\(metrics.completed) committed · \(metrics.status)")
+  /// The system is about to suspend the app. The pipeline keeps its state and resumes where
+  /// it is when the app is back in the foreground, so nothing is paused or dropped here.
+  private func assertionExpired() {
+    endAssertion()
+    guard running, inBackground else { return }
+    event("Background time ended; work continues when the app is in the foreground")
+  }
+  private func continuationEnded(_ end: ContinuedProcessing.End) {
+    guard running else { return }
+    switch end {
+    case .cancelled:
+      event("Background task cancelled")
+      stop(.pause)
+    case .expired:
+      if inBackground {
+        event("System ended the background task; work continues when the app is in the foreground")
+      } else {
+        submitContinuation()
+      }
     }
   }
-  private func expire() {
-    if running && control.request == .run {
-      stop(.pause)
-      resumeAfterBackground = current
+  private func submitContinuation() {
+    guard running else { return }
+    if let failure = continuation.begin(
+      title: "Optimizing PNGs",
+      subtitle: continuationSubtitle,
+      completedUnits: continuationUnitsCompleted,
+      totalUnits: continuationUnitsTotal)
+    {
+      event("System did not grant continued processing — \(failure)")
     }
-    save()
-    endBackground(false)
+  }
+  private func reportContinuation() {
+    guard continuation.isActive else { return }
+    continuation.update(
+      completedUnits: continuationUnitsCompleted,
+      totalUnits: continuationUnitsTotal,
+      title: "Optimizing PNGs",
+      subtitle: continuationSubtitle)
+  }
+  private var continuationSubtitle: String {
+    "\(metrics.completed) committed · \(metrics.status)"
+  }
+  /// Progress is counted in thousandths so it advances while a batch is being compressed.
+  private var continuationUnitsTotal: Int64 {
+    Int64(max(metrics.total, metrics.completed + 1)) * 1000
+  }
+  private var continuationUnitsCompleted: Int64 {
+    let committed = Int64(max(0, metrics.completed)) * 1000
+    let batch =
+      metrics.batchCount > 0
+      ? Int64(min(metrics.batchCount, max(0, metrics.compressed))) * 1000 / Int64(metrics.batchCount)
+      : 0
+    return min(committed + batch, continuationUnitsTotal)
   }
   private func endAssertion() {
     if assertion != .invalid {
@@ -310,14 +418,7 @@ import SwiftUI
     }
   }
   private func endBackground(_ success: Bool) {
-    if #available(iOS 26.0, *) {
-      if success, let t = continued as? BGContinuedProcessingTask {
-        t.progress.completedUnitCount = t.progress.totalUnitCount
-      }
-      continued?.setTaskCompleted(success: success)
-      continued = nil
-      BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
-    }
+    continuation.finish(success: success)
     endAssertion()
   }
 }

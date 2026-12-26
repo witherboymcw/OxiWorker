@@ -47,6 +47,7 @@ struct PNGStability {
 final class Worker {
   let storage: Storage, options: Options, control: Control, folder: URL
   let log: @Sendable (String) -> Void
+  let onBatchChange: @Sendable (String?) -> Void
   private var journal: Journal
   private var copied = Set<Data>()
   private var stateURL: URL { folder.appendingPathComponent("state.json") }
@@ -56,13 +57,15 @@ final class Worker {
   }
   init(
     _ storage: Storage, _ options: Options, _ control: Control, _ folder: URL,
-    log: @escaping @Sendable (String) -> Void = { _ in }
+    log: @escaping @Sendable (String) -> Void = { _ in },
+    onBatchChange: @escaping @Sendable (String?) -> Void = { _ in }
   ) throws {
     self.storage = storage
     self.options = options
     self.control = control
     self.folder = folder
     self.log = log
+    self.onBatchChange = onBatchChange
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let file = folder.appendingPathComponent("state.json")
     journal =
@@ -107,6 +110,7 @@ final class Worker {
     }
     journal.batch = Batch(name: name)
     try persist()
+    if !name.isEmpty { onBatchChange(name) }
     control.update {
       $0.batch = name
       $0.compressed = 0
@@ -177,6 +181,7 @@ final class Worker {
     guard !files.isEmpty else { throw Failure("No originals to recover") }
     journal.batch = Batch(name: name, files: files.map { Record(entry: $0) })
     try persist()
+    onBatchChange(name)
     log("Adopted \(name) by request")
   }
   private func process(recovery: Bool) async throws {
@@ -188,6 +193,7 @@ final class Worker {
     }
     if recovery {
       log("Reconciling \(root)")
+      if !root.isEmpty { onBatchChange(root) }
       if let f = batch.claiming {
         if let claimed = try storage.info(join(root, f.name)) {
           guard claimed == f else { throw Failure("Changed during claim — \(f.name)") }
@@ -249,9 +255,14 @@ final class Worker {
         $0.batchCount = batch.files.count
         $0.compressed = batch.files.count - todo.count
       }
-      let pipeline = Pipeline(storage: storage, options: options, control: control)
+      let pipeline = Pipeline(
+        storage: storage, options: options, control: control, cache: DeviceCache(folder: folder))
       try await pipeline.run(
         batch, indices: todo, compareExisting: compareExisting,
+        saveInputHash: { i, input in
+          self.batch.files[i].originalHash = input
+          try self.persist()
+        },
         save: { i, input, out in
           if compareExisting.contains(i) {
             let path = join(stage, self.batch.files[i].entry.name)
@@ -343,6 +354,7 @@ final class Worker {
         }
       }
     }
+    DeviceCache(folder: folder).clear()
     if !batch.files.isEmpty {
       let history = folder.appendingPathComponent("results-\(journal.completed).json")
       try JSONEncoder().encode(batch.files).write(to: history, options: .atomic)
@@ -350,6 +362,7 @@ final class Worker {
     log("Finished \(root.isEmpty ? "copy batch":root) — \(batch.files.count) files")
     journal.batch = nil
     try persist()
+    if !root.isEmpty { onBatchChange(nil) }
     control.update {
       $0.names = ""
       $0.batch = ""
@@ -358,16 +371,28 @@ final class Worker {
   func run(adopting: String? = nil) async throws {
     var attempts = 0
     while true {
+      let completedBefore = journal.completed
+      let batchBefore = journal.batch?.name
       do {
         try await execute(adopting: adopting)
         return
       } catch is Halt { throw Halt() } catch {
-        if storage is Network, let e = error as? IOFailure, e.transient, attempts < 4 {
-          let delay = 1 << attempts
+        if journal.completed != completedBefore || journal.batch?.name != batchBefore {
+          attempts = 0
+        }
+        let canRetry = storage.retryTransient && (options.persistentRetries || attempts < 4)
+        if let e = error as? IOFailure, e.transient, canRetry {
+          let maxDelay = max(1, options.maxRetryDelay)
+          let delay = min(maxDelay, 1 << min(attempts, 6))
           attempts += 1
-          control.update { $0.status = "Reconnecting" }
-          log("Network interrupted — \(e.localizedDescription). Retrying in \(delay)s")
-          try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
+          log(
+            "Network interrupted — \(e.localizedDescription). Retrying in \(delay)s (attempt \(attempts))"
+          )
+          for remaining in stride(from: delay, through: 1, by: -1) {
+            control.update { $0.status = "Reconnecting (\(remaining)s)" }
+            try control.checkpoint()
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+          }
           try control.checkpoint()
           continue
         }
