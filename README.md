@@ -1,8 +1,12 @@
 # OxiWorker
 
-A native iPhone and iPad PNG worker for iOS 16 and later. The checked-in Xcode project contains the arm64 device and Apple Silicon Simulator builds of oxipng, plus the C sources for the SMB transport. Processing runs locally. A network is needed only for remote storage.
+A native PNG worker for Apple Silicon Macs running macOS 13 or later and iPhones and iPads running iOS 16 or later. The checked-in Xcode project contains the arm64 Mac, iOS device and Apple Silicon Simulator builds of oxipng, plus the C sources for the SMB transport. Processing runs locally. A network is needed only for remote storage.
 
-## Install
+## Install on Mac
+
+Open `OxiWorker.xcodeproj`, select the OxiWorker scheme and **My Mac**, then run. For a local build, choose **Sign to Run Locally**. Open Locations → Browse Files to choose a folder, or add an SMB server. Keep the window open while working so status and power checks continue. You can minimize it. Enable Keep screen awake to prevent idle sleep during jobs.
+
+## Install on iPhone or iPad
 
 1. Open `OxiWorker.xcodeproj` in Xcode 26 or later on Apple Silicon. The project was built with Xcode 27.3. No package resolution or Rust toolchain is needed for an ordinary build.
 2. In the OxiWorker target, select your development team under Signing & Capabilities. If the bundle ID is unavailable, change it to a unique ID. Background identifiers use the product bundle identifier.
@@ -24,9 +28,10 @@ Swipe left on a task and choose Clear, or tap Clear All to clear inactive tasks.
 
 ## Build and test
 
-These commands run from the project root. The first two compile unsigned Release apps using the checked-in dependencies. Products go to `.build/Xcode/Build/Products/`. The remaining commands are for rebuilding dependencies or testing.
+These commands run from the project root. The first three compile unsigned Release apps using the checked-in dependencies. Products go to `.build/Xcode/Build/Products/`. The remaining commands are for rebuilding dependencies or testing.
 
 ```sh
+Scripts/build.sh macosx
 Scripts/build.sh iphoneos
 Scripts/build.sh iphonesimulator
 
@@ -41,7 +46,7 @@ Scripts/tests.sh
 python3 Tests/volume.py
 ```
 
-Setup uses rustup without modifying shell startup files, installs the two Apple Rust targets, and obtains the pinned CLI if necessary. The SMB test option installs Impacket 0.13.1 in a project-local virtual environment. Only the test harness starts a server. It binds to loopback on port 15445 and serves a new temporary folder. The app never runs external executables. `Scripts/Icon.swift` generates the app icon at build preparation time and is independent of PNG processing.
+Setup uses rustup without modifying shell startup files, installs the three Apple Rust targets, and obtains the pinned CLI if necessary. The SMB test option installs Impacket 0.13.1 in a project-local virtual environment. Only the test harness starts a server. It binds to loopback on port 15445 and serves a new temporary folder. The app never runs external executables. `Scripts/Icon.swift` generates the app icon at build preparation time and is independent of PNG processing.
 
 With a compatible simulator runtime installed, `Scripts/simulator.sh` creates temporary iPad mini and iPhone simulators, launches a Debug self-test and takes screenshots. For a paired device, set the two environment variables below. The script uses automatic signing and can register the device with your team. It installs a Debug build, launches the app with a test argument and copies the result from the app's Documents directory. This test uses only a disposable subdirectory in the sandbox and a small report in Documents. Append `--large` to include synthetic 1080p, 1440p and 4K frames and their CLI reference outputs.
 

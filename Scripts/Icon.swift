@@ -24,3 +24,25 @@ let url=URL(fileURLWithPath:"App/Assets.xcassets/AppIcon.appiconset/Icon.png")
 let dest=CGImageDestinationCreateWithURL(url as CFURL,"public.png" as CFString,1,nil)!
 CGImageDestinationAddImage(dest,g.makeImage()!,nil)
 precondition(CGImageDestinationFinalize(dest))
+
+// macOS uses a transparent margin around the rounded icon.
+let artwork = g.makeImage()!
+for points in [16, 32, 128, 256, 512] {
+  for scale in [1, 2] {
+    let pixels = points * scale
+    let canvas = CGContext(
+      data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let factor = CGFloat(pixels) / 1024
+    canvas.scaleBy(x: factor, y: factor)
+    let bounds = CGRect(x: 100, y: 100, width: 824, height: 824)
+    canvas.addPath(CGPath(roundedRect: bounds, cornerWidth: 185, cornerHeight: 185, transform: nil))
+    canvas.clip()
+    canvas.interpolationQuality = .high
+    canvas.draw(artwork, in: bounds)
+    let file = url.deletingLastPathComponent().appendingPathComponent("Mac-\(points)@\(scale)x.png")
+    let output = CGImageDestinationCreateWithURL(file as CFURL, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(output, canvas.makeImage()!, nil)
+    precondition(CGImageDestinationFinalize(output))
+  }
+}

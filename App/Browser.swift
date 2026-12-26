@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+#if os(iOS)
 private struct PickerController: UIViewControllerRepresentable {
   let receive: (URL) -> Void
   class Delegate: NSObject, UIDocumentPickerDelegate {
@@ -20,6 +21,7 @@ private struct PickerController: UIViewControllerRepresentable {
   }
   func updateUIViewController(_ vc: UIDocumentPickerViewController, context: Context) {}
 }
+#endif
 
 struct Locations: View {
   @EnvironmentObject var model: Model
@@ -107,12 +109,20 @@ struct Locations: View {
           }
         }
       }
-    }.sheet(isPresented: $picking) {
+    }
+#if os(iOS)
+    .sheet(isPresented: $picking) {
       PickerController { url in
         picking = false
         do { place = try Location.picked(url) } catch { model.problem = error.localizedDescription }
       }
     }.sheet(item: $editing) { server in Connection(server: server) }
+#else
+    .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+      do { place = try Location.picked(result.get()) } catch { model.problem = error.localizedDescription }
+    }
+    .sheet(item: $editing) { server in Connection(server: server).frame(width: 480, height: 540) }
+#endif
       .navigationDestination(
         isPresented: Binding(get: { place != nil }, set: { if !$0 { place = nil } })
       ) {
@@ -137,9 +147,13 @@ struct Connection: View {
           TextField("Hostname or IP address", text: $server.host)
           HStack {
             Text("Port")
+#if os(iOS)
             TextField("445", value: $server.port, format: .number.grouping(.never)).keyboardType(
               .numberPad
             ).multilineTextAlignment(.trailing)
+#else
+            TextField("445", value: $server.port, format: .number.grouping(.never)).multilineTextAlignment(.trailing)
+#endif
           }
           TextField("Share", text: $server.share)
           TextField("Starting directory (optional)", text: $server.path)
@@ -161,8 +175,13 @@ struct Connection: View {
           if busy { ProgressView() }
           if !status.isEmpty { Text(status) }
         }.disabled(busy)
-      }.autocorrectionDisabled().textInputAutocapitalization(.never)
+      }
+#if os(iOS)
+      .autocorrectionDisabled().textInputAutocapitalization(.never)
         .navigationTitle("SMB connection").navigationBarTitleDisplayMode(.inline)
+#else
+      .autocorrectionDisabled().navigationTitle("SMB connection")
+#endif
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
           ToolbarItem(placement: .confirmationAction) {
@@ -411,7 +430,9 @@ private struct FolderSelection: View {
         }
       }
       .navigationTitle("Select folders")
+#if os(iOS)
       .navigationBarTitleDisplayMode(.inline)
+#endif
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {

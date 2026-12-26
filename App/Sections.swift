@@ -70,7 +70,7 @@ struct QueueView: View {
       }
     }
     .toolbar {
-      ToolbarItem(placement: .navigationBarTrailing) {
+      ToolbarItem(placement: .primaryAction) {
         Button("Clear All") { confirmClear = true }
           .disabled(!model.library.queued.contains { $0.state != .active })
           .confirmationDialog("Clear all inactive tasks?", isPresented: $confirmClear, titleVisibility: .visible) {

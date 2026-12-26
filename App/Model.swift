@@ -1,4 +1,13 @@
+#if os(iOS)
 import BackgroundTasks
+#else
+import IOKit.ps
+
+var externalPower: Bool {
+  guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else { return false }
+  return IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? == kIOPSACPowerValue
+}
+#endif
 import SwiftUI
 
 @MainActor final class Model: ObservableObject {
@@ -17,21 +26,31 @@ import SwiftUI
   private var control = Control(), started = Date(), previous = Date(), base = 0
   private var idleBefore = false, dirty = false, readOnly = false
   private var resumeAfterResource: UUID?
+#if os(iOS)
   private var assertion = UIBackgroundTaskIdentifier.invalid
   private let continuation = ContinuedProcessing()
   private var inBackground = false
+#else
+  private var activity: NSObjectProtocol?
+#endif
   var job: Job? {
     library.queued.first { $0.id == (current ?? selected) }
       ?? library.queued.first { $0.state == .pending }
   }
   var running: Bool { current != nil }
   var resourceBlock: String? {
+#if os(iOS)
     let b = UIDevice.current.batteryState
     if library.options.power && b != .charging && b != .full { return "Waiting for external power" }
+#else
+    if library.options.power && !externalPower { return "Waiting for external power" }
+#endif
     return nil
   }
   init() {
+#if os(iOS)
     UIDevice.current.isBatteryMonitoringEnabled = true
+#endif
     if FileManager.default.fileExists(atPath: Library.file.path) {
       do {
         library = try JSONDecoder().decode(Library.self, from: Data(contentsOf: Library.file))
@@ -61,7 +80,9 @@ import SwiftUI
           "Cannot load queue. Local records have been preserved. \(error.localizedDescription)"
       }
     }
+#if os(iOS)
     continuation.onEnd = { [weak self] end in self?.continuationEnded(end) }
+#endif
     save()
   }
   func save() {
@@ -230,11 +251,19 @@ import SwiftUI
     started = previous
     let options = library.options
     let token = control
+#if os(iOS)
     idleBefore = UIApplication.shared.isIdleTimerDisabled
     if options.awake { UIApplication.shared.isIdleTimerDisabled = true }
+#else
+    activity = ProcessInfo.processInfo.beginActivity(
+      options: options.awake ? [.userInitiated, .idleDisplaySleepDisabled] : .userInitiatedAllowingIdleSystemSleep,
+      reason: "Processing PNG files")
+#endif
     event("Starting \(job.location.source)")
     save()
+#if os(iOS)
     submitContinuation()
+#endif
     let report: @Sendable (String) -> Void = { [weak self] message in
       Task { @MainActor in self?.event(message) }
     }
@@ -283,8 +312,13 @@ import SwiftUI
       metrics.status = "Failed"
       event("Failed — \(error.localizedDescription)")
     }
+#if os(iOS)
     UIApplication.shared.isIdleTimerDisabled = idleBefore
     endBackground(success)
+#else
+    if let activity { ProcessInfo.processInfo.endActivity(activity) }
+    activity = nil
+#endif
     save()
     if success && request == .run { start() }
   }
@@ -323,13 +357,16 @@ import SwiftUI
     metrics = m
     previous = now
     elapsed = base + Int(now.timeIntervalSince(started))
+#if os(iOS)
     reportContinuation()
+#endif
   }
   func pressure() {
     control.pressure()
     event("Memory pressure — reducing buffered work")
   }
 
+#if os(iOS)
   // MARK: - Scene Transitions
 
   /// The scene left the foreground. Control Centre, Notification Centre (before iOS 27),
@@ -416,4 +453,5 @@ import SwiftUI
     continuation.finish(success: success)
     endAssertion()
   }
+#endif
 }

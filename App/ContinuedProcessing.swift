@@ -1,3 +1,4 @@
+#if os(iOS)
 import BackgroundTasks
 import UIKit
 
@@ -137,3 +138,4 @@ final class ContinuedProcessing {
     failure = error.localizedDescription
   }
 }
+#endif

@@ -15,7 +15,7 @@ else
   toolchain=1.100.1
   rustup toolchain install "$toolchain" --profile minimal
 fi
-rustup target add --toolchain "$toolchain" aarch64-apple-ios aarch64-apple-ios-sim
+rustup target add --toolchain "$toolchain" aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
 cargo +"$toolchain" fetch --locked --manifest-path Native/Cargo.toml
 if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
 if ! command -v oxipng >/dev/null || [[ "$(oxipng --version)" != "oxipng 10.2.1" ]]; then
