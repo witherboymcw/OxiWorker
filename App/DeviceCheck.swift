@@ -19,12 +19,20 @@
           queue.jobs = [stopped, active, Job(location: source)]
           queue.clearTasks(stopped.id)
           guard queue.queued.count == 2 else { throw Failure("Single clear failed") }
+          let first = queue.queued[1]
+          let added = Job(location: Location(label: "Added during processing"))
+          queue.jobs.append(added)
+          queue.movePendingJobs(from: IndexSet(integer: 1), to: 0)
+          guard queue.queued.map(\.id) == [active.id, added.id, first.id],
+            queue.queued.first?.state == .active else {
+            throw Failure("Reordering pending folders disturbed the active job")
+          }
           queue.clearTasks()
           queue = try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(queue))
           guard queue.queued.map(\.id) == [active.id] else { throw Failure("Active job cleared") }
           queue.restoreTask(stopped.id)
           guard queue.queued.first?.id == stopped.id, queue.queued.first?.count == 120,
-            queue.clearedTasks.count == 1 else { throw Failure("Queue restore failed") }
+            queue.clearedTasks.count == 2 else { throw Failure("Queue restore failed") }
           queue.lastBatch = RememberedBatch(
             location: source, batch: "poxi_-99", jobID: stopped.id)
           queue = try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(queue))
@@ -89,6 +97,12 @@
             else {
               throw Failure("CLI mismatch")
             }
+          }
+          let rescan = Control()
+          try await Worker(store, options, rescan, tmp.appendingPathComponent("rescan")).run()
+          guard rescan.snapshot.completed == 0, rescan.snapshot.processed == count,
+            rescan.snapshot.total == count else {
+            throw Failure("A fresh scan lost existing oxygen outputs")
           }
           var usage = rusage()
           getrusage(RUSAGE_SELF, &usage)
